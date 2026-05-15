@@ -50,7 +50,87 @@ export interface Grade {
   gwa: number | null;
 }
 
+// ─── New Types ────────────────────────────────────────────────────────────────
+
+export interface Subject {
+  id: string;
+  code: string;
+  name: string;
+  professor: string;
+  units: number;
+  color?: string;
+}
+
+export interface SessionLog {
+  id: string;
+  subjectCode: string;
+  subjectName: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  topic: string;
+  remarks: string;
+  type: 'f2f' | 'synchronous' | 'asynchronous';
+}
+
+export interface StudySession {
+  id: string;
+  subjectCode: string;
+  subjectName: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+}
+
+export interface Note {
+  id: string;
+  subjectCode: string;
+  subjectName: string;
+  title: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExamSchedule {
+  id: string;
+  subjectCode: string;
+  subjectName: string;
+  title: string;
+  date: string;
+  room: string;
+  notes: string;
+}
+
+export interface Flashcard {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export interface QuizQuestion {
+  id: string;
+  type: 'multiple_choice' | 'identification' | 'enumeration';
+  question: string;
+  choices?: string[];
+  correctAnswer: string;
+  points: number;
+}
+
+export interface Reviewer {
+  id: string;
+  subjectCode: string;
+  subjectName: string;
+  title: string;
+  createdAt: string;
+  flashcards: Flashcard[];
+  questions: QuizQuestion[];
+}
+
+// ─── Context Type ─────────────────────────────────────────────────────────────
+
 interface AppContextType {
+  // existing
   theme: typeof Colors.light;
   isDarkMode: boolean;
   toggleTheme: () => void;
@@ -64,9 +144,21 @@ interface AppContextType {
   setGrades: (grades: Grade[]) => void;
   loading: boolean;
   refreshUserData: () => Promise<void>;
+  // new
+  subjects: Subject[];
+  setSubjects: (subjects: Subject[]) => void;
+  sessionLogs: SessionLog[];
+  setSessionLogs: (logs: SessionLog[]) => void;
+  studySessions: StudySession[];
+  setStudySessions: (sessions: StudySession[]) => void;
+  notes: Note[];
+  setNotes: (notes: Note[]) => void;
+  examSchedules: ExamSchedule[];
+  setExamSchedules: (exams: ExamSchedule[]) => void;
+  reviewers: Reviewer[];
+  setReviewers: (reviewers: Reviewer[]) => void;
 }
 
-// ── Provide a concrete default value so createContext never returns undefined ──
 const AppContext = createContext<AppContextType>({
   theme: Colors.light,
   isDarkMode: false,
@@ -81,6 +173,18 @@ const AppContext = createContext<AppContextType>({
   setGrades: () => { return; },
   loading: false,
   refreshUserData: async () => { return; },
+  subjects: [],
+  setSubjects: () => { return; },
+  sessionLogs: [],
+  setSessionLogs: () => { return; },
+  studySessions: [],
+  setStudySessions: () => { return; },
+  notes: [],
+  setNotes: () => { return; },
+  examSchedules: [],
+  setExamSchedules: () => { return; },
+  reviewers: [],
+  setReviewers: () => { return; },
 });
 
 export function useApp() {
@@ -96,6 +200,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [schedule, setScheduleState]        = useState<ClassSchedule[]>([]);
   const [grades, setGradesState]            = useState<Grade[]>([]);
   const [loading, setLoading]               = useState(false);
+
+  // new state
+  const [subjects, setSubjectsState]           = useState<Subject[]>([]);
+  const [sessionLogs, setSessionLogsState]     = useState<SessionLog[]>([]);
+  const [studySessions, setStudySessionsState] = useState<StudySession[]>([]);
+  const [notes, setNotesState]                 = useState<Note[]>([]);
+  const [examSchedules, setExamSchedulesState] = useState<ExamSchedule[]>([]);
+  const [reviewers, setReviewersState]         = useState<Reviewer[]>([]);
 
   const theme       = isDarkMode ? Colors.dark : Colors.light;
   const toggleTheme = () => setIsDarkMode(prev => !prev);
@@ -126,14 +238,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }));
       setScheduleState(scheduleList);
 
-      // Build a map of saved grade values keyed by schedule id
       const gradeValuesMap: Record<string, { midterm: number | null; final: number | null; gwa: number | null }> = {};
       (gd || []).forEach((g: any) => {
         gradeValuesMap[g.id] = { midterm: g.midterm ?? null, final: g.final ?? null, gwa: g.gwa ?? null };
       });
 
-      // Derive grades from schedule so every subject always appears,
-      // then merge in any saved grade values from the grades table.
       const derivedGrades: Grade[] = scheduleList.map((c): Grade => {
         const saved = gradeValuesMap[c.id] ?? {};
         return {
@@ -148,6 +257,78 @@ export function AppProvider({ children }: { children: ReactNode }) {
         };
       });
       setGradesState(derivedGrades);
+
+      // Load new feature data from Supabase
+      // These tables are optional — if they don't exist yet the queries return empty arrays
+      const [{ data: subData }, { data: logData }, { data: ssData }, { data: noteData }, { data: examData }, { data: revData }] = await Promise.all([
+        supabase.from('subjects').select('*').eq('user_id', userId),
+        supabase.from('session_logs').select('*').eq('user_id', userId).order('date', { ascending: false }),
+        supabase.from('study_sessions').select('*').eq('user_id', userId).order('start_time', { ascending: false }),
+        supabase.from('notes').select('*').eq('user_id', userId).order('updated_at', { ascending: false }),
+        supabase.from('exam_schedules').select('*').eq('user_id', userId).order('date', { ascending: true }),
+        supabase.from('reviewers').select('*').eq('user_id', userId),
+      ]);
+
+      if (subData) setSubjectsState(subData.map((s: any): Subject => ({
+        id: s.id,
+        code: s.code,
+        name: s.name,
+        professor: s.professor,
+        units: s.units,
+        color: s.color ?? undefined,
+      })));
+
+      if (logData) setSessionLogsState(logData.map((l: any): SessionLog => ({
+        id: l.id,
+        subjectCode: l.subject_code ?? l.subjectCode,
+        subjectName: l.subject_name ?? l.subjectName,
+        date: l.date,
+        startTime: l.start_time ?? l.startTime,
+        endTime: l.end_time ?? l.endTime,
+        topic: l.topic,
+        remarks: l.remarks,
+        type: l.type,
+      })));
+
+      if (ssData) setStudySessionsState(ssData.map((s: any): StudySession => ({
+        id: s.id,
+        subjectCode: s.subject_code ?? s.subjectCode,
+        subjectName: s.subject_name ?? s.subjectName,
+        startTime: s.start_time ?? s.startTime,
+        endTime: s.end_time ?? s.endTime,
+        durationMinutes: s.duration_minutes ?? s.durationMinutes ?? 0,
+      })));
+
+      if (noteData) setNotesState(noteData.map((n: any): Note => ({
+        id: n.id,
+        subjectCode: n.subject_code ?? n.subjectCode,
+        subjectName: n.subject_name ?? n.subjectName,
+        title: n.title,
+        content: n.content,
+        createdAt: n.created_at ?? n.createdAt,
+        updatedAt: n.updated_at ?? n.updatedAt,
+      })));
+
+      if (examData) setExamSchedulesState(examData.map((e: any): ExamSchedule => ({
+        id: e.id,
+        subjectCode: e.subject_code ?? e.subjectCode,
+        subjectName: e.subject_name ?? e.subjectName,
+        title: e.title,
+        date: e.date,
+        room: e.room,
+        notes: e.notes,
+      })));
+
+      if (revData) setReviewersState(revData.map((r: any): Reviewer => ({
+        id: r.id,
+        subjectCode: r.subject_code ?? r.subjectCode,
+        subjectName: r.subject_name ?? r.subjectName,
+        title: r.title,
+        createdAt: r.created_at ?? r.createdAt,
+        flashcards: r.flashcards ?? [],
+        questions: r.questions ?? [],
+      })));
+
     } catch (e) {
       console.error('loadUserData error:', e);
     }
@@ -164,6 +345,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setTasksState([]);
       setScheduleState([]);
       setGradesState([]);
+      setSubjectsState([]);
+      setSessionLogsState([]);
+      setStudySessionsState([]);
+      setNotesState([]);
+      setExamSchedulesState([]);
+      setReviewersState([]);
       await supabase.auth.signOut();
     }
   };
@@ -218,9 +405,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else {
         await supabase.from('schedule').insert(row);
 
-        // ✅ Auto-create a matching grade row for every new class added
         const gradeRow = {
-          id:           c.id,           // same id so GradesScreen can look it up
+          id:           c.id,
           user_id:      currentUser.id,
           subject:      c.subject,
           subject_code: c.subjectCode,
@@ -231,9 +417,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         };
         await supabase.from('grades').insert(gradeRow);
 
-        // Update local grades state immediately so UI reflects without reload
         setGradesState(prev => {
-          // Avoid duplicates if grade entry already exists
           if (prev.some(g => g.id === c.id)) return prev;
           return [...prev, {
             id:          c.id,
@@ -249,7 +433,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    // ✅ When a class is deleted, also remove its grade row
     for (const id of exIds) {
       if (!newIds.has(id)) {
         await supabase.from('schedule').delete().eq('id', id);
@@ -271,6 +454,126 @@ export function AppProvider({ children }: { children: ReactNode }) {
         subject_code: g.subjectCode, units: g.units,
         midterm: g.midterm, final: g.final, gwa: g.gwa,
       });
+    }
+  };
+
+  // ── Sync subjects ─────────────────────────────────────────────────────────
+
+  const setSubjects = async (newSubjects: Subject[]) => {
+    setSubjectsState(newSubjects);
+    if (!currentUser) return;
+
+    const { data: ex } = await supabase.from('subjects').select('id').eq('user_id', currentUser.id);
+    const exIds  = new Set((ex || []).map((s: any) => s.id));
+    const newIds = new Set(newSubjects.map(s => s.id));
+
+    for (const s of newSubjects) {
+      const row = { id: s.id, user_id: currentUser.id, code: s.code, name: s.name, professor: s.professor, units: s.units, color: s.color ?? null };
+      if (exIds.has(s.id)) await supabase.from('subjects').update(row).eq('id', s.id);
+      else                  await supabase.from('subjects').insert(row);
+    }
+    for (const id of exIds) {
+      if (!newIds.has(id)) await supabase.from('subjects').delete().eq('id', id);
+    }
+  };
+
+  // ── Sync session logs ─────────────────────────────────────────────────────
+
+  const setSessionLogs = async (newLogs: SessionLog[]) => {
+    setSessionLogsState(newLogs);
+    if (!currentUser) return;
+
+    const { data: ex } = await supabase.from('session_logs').select('id').eq('user_id', currentUser.id);
+    const exIds  = new Set((ex || []).map((l: any) => l.id));
+    const newIds = new Set(newLogs.map(l => l.id));
+
+    for (const l of newLogs) {
+      const row = { id: l.id, user_id: currentUser.id, subject_code: l.subjectCode, subject_name: l.subjectName, date: l.date, start_time: l.startTime, end_time: l.endTime, topic: l.topic, remarks: l.remarks, type: l.type };
+      if (exIds.has(l.id)) await supabase.from('session_logs').update(row).eq('id', l.id);
+      else                  await supabase.from('session_logs').insert(row);
+    }
+    for (const id of exIds) {
+      if (!newIds.has(id)) await supabase.from('session_logs').delete().eq('id', id);
+    }
+  };
+
+  // ── Sync study sessions ───────────────────────────────────────────────────
+
+  const setStudySessions = async (newSessions: StudySession[]) => {
+    setStudySessionsState(newSessions);
+    if (!currentUser) return;
+
+    const { data: ex } = await supabase.from('study_sessions').select('id').eq('user_id', currentUser.id);
+    const exIds  = new Set((ex || []).map((s: any) => s.id));
+    const newIds = new Set(newSessions.map(s => s.id));
+
+    for (const s of newSessions) {
+      const row = { id: s.id, user_id: currentUser.id, subject_code: s.subjectCode, subject_name: s.subjectName, start_time: s.startTime, end_time: s.endTime, duration_minutes: s.durationMinutes };
+      if (exIds.has(s.id)) await supabase.from('study_sessions').update(row).eq('id', s.id);
+      else                  await supabase.from('study_sessions').insert(row);
+    }
+    for (const id of exIds) {
+      if (!newIds.has(id)) await supabase.from('study_sessions').delete().eq('id', id);
+    }
+  };
+
+  // ── Sync notes ────────────────────────────────────────────────────────────
+
+  const setNotes = async (newNotes: Note[]) => {
+    setNotesState(newNotes);
+    if (!currentUser) return;
+
+    const { data: ex } = await supabase.from('notes').select('id').eq('user_id', currentUser.id);
+    const exIds  = new Set((ex || []).map((n: any) => n.id));
+    const newIds = new Set(newNotes.map(n => n.id));
+
+    for (const n of newNotes) {
+      const row = { id: n.id, user_id: currentUser.id, subject_code: n.subjectCode, subject_name: n.subjectName, title: n.title, content: n.content, created_at: n.createdAt, updated_at: n.updatedAt };
+      if (exIds.has(n.id)) await supabase.from('notes').update(row).eq('id', n.id);
+      else                  await supabase.from('notes').insert(row);
+    }
+    for (const id of exIds) {
+      if (!newIds.has(id)) await supabase.from('notes').delete().eq('id', id);
+    }
+  };
+
+  // ── Sync exam schedules ───────────────────────────────────────────────────
+
+  const setExamSchedules = async (newExams: ExamSchedule[]) => {
+    setExamSchedulesState(newExams);
+    if (!currentUser) return;
+
+    const { data: ex } = await supabase.from('exam_schedules').select('id').eq('user_id', currentUser.id);
+    const exIds  = new Set((ex || []).map((e: any) => e.id));
+    const newIds = new Set(newExams.map(e => e.id));
+
+    for (const e of newExams) {
+      const row = { id: e.id, user_id: currentUser.id, subject_code: e.subjectCode, subject_name: e.subjectName, title: e.title, date: e.date, room: e.room, notes: e.notes };
+      if (exIds.has(e.id)) await supabase.from('exam_schedules').update(row).eq('id', e.id);
+      else                  await supabase.from('exam_schedules').insert(row);
+    }
+    for (const id of exIds) {
+      if (!newIds.has(id)) await supabase.from('exam_schedules').delete().eq('id', id);
+    }
+  };
+
+  // ── Sync reviewers ────────────────────────────────────────────────────────
+
+  const setReviewers = async (newReviewers: Reviewer[]) => {
+    setReviewersState(newReviewers);
+    if (!currentUser) return;
+
+    const { data: ex } = await supabase.from('reviewers').select('id').eq('user_id', currentUser.id);
+    const exIds  = new Set((ex || []).map((r: any) => r.id));
+    const newIds = new Set(newReviewers.map(r => r.id));
+
+    for (const r of newReviewers) {
+      const row = { id: r.id, user_id: currentUser.id, subject_code: r.subjectCode, subject_name: r.subjectName, title: r.title, created_at: r.createdAt, flashcards: r.flashcards, questions: r.questions };
+      if (exIds.has(r.id)) await supabase.from('reviewers').update(row).eq('id', r.id);
+      else                  await supabase.from('reviewers').insert(row);
+    }
+    for (const id of exIds) {
+      if (!newIds.has(id)) await supabase.from('reviewers').delete().eq('id', id);
     }
   };
 
@@ -309,6 +612,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       schedule, setSchedule,
       grades, setGrades,
       loading, refreshUserData,
+      subjects, setSubjects,
+      sessionLogs, setSessionLogs,
+      studySessions, setStudySessions,
+      notes, setNotes,
+      examSchedules, setExamSchedules,
+      reviewers, setReviewers,
     }}>
       {children}
     </AppContext.Provider>

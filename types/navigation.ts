@@ -1,33 +1,56 @@
 // ─── types/navigation.ts ─────────────────────────────────────────────────────
-// Single source of truth for all shared types.
-// Re-exports from AppContext so every screen uses the same type.
 
 export type { Task, ClassSchedule, Grade, User } from '../AppContext';
 
-// ─── Navigation param list ───────────────────────────────────────────────────
+// ── New feature types ─────────────────────────────────────────────────────────
+export type {
+  Subject,
+  SessionLog,
+  StudySession,
+  Note,
+  ExamSchedule,
+  Flashcard,
+  QuizQuestion,
+  Reviewer,
+} from '../AppContext';
+
+// ─── Navigation param lists ───────────────────────────────────────────────────
 
 export type RootStackParamList = {
-  Splash: undefined;
-  Login: undefined;
-  SignUp: undefined;
-  Main: undefined;
+  Splash:    undefined;
+  Login:     undefined;
+  SignUp:    undefined;
+  Main:      undefined;
 };
 
 export type MainTabParamList = {
   Dashboard: undefined;
-  Tasks: undefined;
-  Schedule: undefined;
-  Grades: undefined;
-  Profile: undefined;
+  Tasks:     undefined;
+  Schedule:  undefined;
+  Grades:    undefined;
+  Profile:   undefined;
+  More:      undefined;
 };
 
 export type TaskStackParamList = {
-  TasksList: undefined;
+  TasksList:  undefined;
   TaskDetail: { taskId: string };
-  AddTask: undefined;
+  AddTask:    undefined;
 };
 
 export type ScheduleStackParamList = {
   ScheduleList: undefined;
-  AddClass: undefined;
+  AddClass:     undefined;
+};
+
+export type MoreStackParamList = {
+  MoreMenu:      undefined;
+  Subjects:      undefined;
+  SessionLog:    undefined;
+  Calendar:      undefined;
+  StudyTimer:    undefined;
+  Notes:         undefined;
+  ExamCountdown: undefined;
+  Reviewer:      undefined;
+  AIAssistant:   undefined;
 };
